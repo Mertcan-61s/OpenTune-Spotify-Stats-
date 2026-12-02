@@ -197,7 +197,8 @@ internal fun writeCsv(rows: List<PlayRecord>, out: OutputStream) {
 }
 
 internal fun writeReport(s: Wrapped.Summary, title: String, out: OutputStream) {
-    PdfDocument().use { doc ->
+    val doc = PdfDocument()
+    try {
         val page = doc.startPage(PdfDocument.PageInfo.Builder(595, 842, 1).create())
         val paint = android.text.TextPaint(Paint.ANTI_ALIAS_FLAG)
         var y = 54f
@@ -218,5 +219,7 @@ internal fun writeReport(s: Wrapped.Summary, title: String, out: OutputStream) {
         s.topArtists.forEach { line("${it.plays} × ${it.title}") }
         doc.finishPage(page)
         doc.writeTo(out)
+    } finally {
+        doc.close()
     }
 }
