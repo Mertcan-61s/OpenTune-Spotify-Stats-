@@ -109,7 +109,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flowOf
 
 /** Which stretch of the history the story covers. */
-enum class WrappedPeriod(val label: String) { YEAR("This year"), MONTH("Last 30 days"), ALL("All time") }
+enum class WrappedPeriod(val label: String) { YEAR("Year"), MONTH("Month"), ALL("All time") }
 
 /**
  * One slide's colours: a flat field, the art drawn on it, a second colour
@@ -156,41 +156,36 @@ fun WrappedScreen(actions: SongActions, onBack: () -> Unit, nowMs: Long = System
     val still = ui.reduceAnimation
     val haptics = rememberHaptics()
     var period by rememberSaveable { mutableStateOf(WrappedPeriod.YEAR) }
-    val year = remember(nowMs) { Calendar.getInstance().apply { timeInMillis = nowMs }.get(Calendar.YEAR) }
-    val since = remember(period, nowMs) {
-        when (period) {
-            WrappedPeriod.YEAR -> Calendar.getInstance().apply {
-                timeInMillis = nowMs
-                set(Calendar.DAY_OF_YEAR, 1); set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0); set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
-            }.timeInMillis
-            WrappedPeriod.MONTH -> nowMs - 30L * 24 * 60 * 60 * 1000
-            WrappedPeriod.ALL -> 0L
-        }
-    }
+    var anchor by rememberSaveable { mutableStateOf(nowMs) }
+    val date = java.time.Instant.ofEpochMilli(anchor).atZone(java.time.ZoneId.systemDefault()).toLocalDate()
+    val startDate = if (period == WrappedPeriod.YEAR) date.withDayOfYear(1) else date.withDayOfMonth(1)
+    val since = if (period == WrappedPeriod.ALL) 0L else startDate.atStartOfDay(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
+    val next = if (period == WrappedPeriod.YEAR) startDate.plusYears(1) else startDate.plusMonths(1)
+    val end = if (period == WrappedPeriod.ALL) nowMs else minOf(nowMs, next.atStartOfDay(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli() - 1)
     val summary = if (records.size <= 1_000) {
-        remember(records, since, nowMs) { Wrapped.summarize(records, since, nowMs) }
+        remember(records, since, end) { Wrapped.summarize(records, since, end) }
     } else {
         val calculated by androidx.compose.runtime.produceState(
-            initialValue = Wrapped.summarize(emptyList(), since, nowMs),
-            records, since, nowMs,
+            initialValue = Wrapped.summarize(emptyList(), since, end),
+            records, since, end,
         ) {
             value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
-                Wrapped.summarize(records, since, nowMs)
+                Wrapped.summarize(records, since, end)
             }
         }
         calculated
     }
-    val slides = remember(summary) {
+    val slides = remember(summary, period) {
         buildList {
             add(Slide.INTRO)
             if (!summary.isEmpty) {
-                add(Slide.MINUTES)
+                if (summary.measuredPlays > 0) add(Slide.MINUTES)
                 if (summary.topArtists.isNotEmpty()) add(Slide.TOP_ARTIST)
                 if (summary.topArtists.size >= 3) add(Slide.ARTISTS)
                 if (summary.topSongs.isNotEmpty()) add(Slide.TOP_SONG)
                 if (summary.topSongs.size >= 3) add(Slide.SONGS)
-                add(Slide.CLOCK)
-                if (period != WrappedPeriod.MONTH) add(Slide.MONTHS)
+                if (summary.measuredPlays > 0) add(Slide.CLOCK)
+                if (period != WrappedPeriod.MONTH && summary.measuredPlays > 0) add(Slide.MONTHS)
                 if (summary.onRepeat != null || summary.first != null) add(Slide.REPEAT)
                 add(Slide.SUMMARY)
             }
@@ -202,8 +197,8 @@ fun WrappedScreen(actions: SongActions, onBack: () -> Unit, nowMs: Long = System
     val progress = remember { Animatable(0f) }
     val topSongs = remember(summary) { summary.topSongs.mapNotNull { it.song } }
     val title = when (period) {
-        WrappedPeriod.YEAR -> "$year"
-        WrappedPeriod.MONTH -> "month"
+        WrappedPeriod.YEAR -> date.year.toString()
+        WrappedPeriod.MONTH -> date.format(java.time.format.DateTimeFormatter.ofPattern("MMM yyyy", Locale.getDefault()))
         WrappedPeriod.ALL -> "all-time"
     }
 
@@ -228,6 +223,7 @@ fun WrappedScreen(actions: SongActions, onBack: () -> Unit, nowMs: Long = System
         }
         under = index
     }
+    var choosing by remember { mutableStateOf(false) }
     val context = LocalContext.current
 
     // ---- Music behind the story ----
@@ -265,12 +261,12 @@ fun WrappedScreen(actions: SongActions, onBack: () -> Unit, nowMs: Long = System
     // Each slide runs for SLIDE_MS, then the next comes; holding pauses it where it is.
     // The bar is reset here rather than where the slide changes, so a reset can't
     // cancel the run that's just starting.
-    LaunchedEffect(index, held, slides.size, round) {
+    LaunchedEffect(index, held, slides.size, round, choosing, inFront) {
         if (shown != index) {
             progress.snapTo(0f)
             shown = index
         }
-        if (held || index >= slides.lastIndex || slides.size <= 1) return@LaunchedEffect
+        if (choosing || !inFront || held || index >= slides.lastIndex || slides.size <= 1) return@LaunchedEffect
         val left = ((1f - progress.value) * SLIDE_MS).toInt().coerceAtLeast(1)
         progress.animateTo(1f, tween(left, easing = LinearEasing))
         go(index + 1)
@@ -291,7 +287,23 @@ fun WrappedScreen(actions: SongActions, onBack: () -> Unit, nowMs: Long = System
             if (slide != null) StoryArt(slide.art, l, calm, Modifier.fillMaxSize())
             Box(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(top = 52.dp).padding(horizontal = 28.dp, vertical = 20.dp)) {
                 when (slide) {
-                    Slide.INTRO -> IntroSlide(title, period, summary.isEmpty, introCovers(summary), l, calm) { p -> period = p; index = 0; shown = -1; round++ }
+                    Slide.INTRO -> IntroSlide(title, period, summary.isEmpty, introCovers(summary), l, calm) { p ->
+                        if (p == WrappedPeriod.ALL) {
+                            period = p
+                        } else {
+                            choosing = true
+                            android.app.DatePickerDialog(context, { _, y, m, d ->
+                                anchor = java.time.LocalDate.of(y, m + 1, d).atStartOfDay(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
+                                period = p
+                                shown = -1
+                                round++
+                            }, date.year, date.monthValue - 1, date.dayOfMonth).apply {
+                                setTitle(if (p == WrappedPeriod.MONTH) "Choose a date in the month" else "Choose a date in the year")
+                                datePicker.maxDate = nowMs
+                                setOnDismissListener { choosing = false }
+                            }.show()
+                        }
+                        index = 0; shown = -1; round++ }
                     Slide.MINUTES -> MinutesSlide(summary, l, calm)
                     Slide.TOP_ARTIST -> TopArtistSlide(summary.topArtists.first(), l, calm)
                     Slide.ARTISTS -> RankSlide("Top artists", "The five you came back to most", summary.topArtists, round = true, l, calm)
@@ -751,7 +763,7 @@ private fun BoxScope.MinutesSlide(s: Wrapped.Summary, look: Look, still: Boolean
         Spacer(Modifier.height(18.dp))
         Text("You spent", style = body(look.ink), modifier = Modifier.rise(a))
         Text("%,d".format(minutes), style = display(96.sp, look.shape), maxLines = 1, modifier = Modifier.wipe(b))
-        Text("minutes with music", style = display(34.sp, look.ink), modifier = Modifier.wipe(b))
+        Text("measured minutes", style = display(34.sp, look.ink), modifier = Modifier.wipe(b))
         Spacer(Modifier.height(22.dp))
         val hours = s.minutes / 60
         Text(
@@ -1023,8 +1035,8 @@ private fun BoxScope.SummarySlide(title: String, s: Wrapped.Summary, look: Look,
             Spacer(Modifier.height(16.dp))
             Row(Modifier.fillMaxWidth()) {
                 Column(Modifier.weight(1f)) {
-                    Eyebrow("Minutes", look)
-                    Text("%,d".format(s.minutes), style = display(30.sp, look.shape))
+                    Eyebrow("Measured minutes", look)
+                    Text(if (s.measuredPlays == 0) "—" else "%,d".format(s.minutes), style = display(30.sp, look.shape))
                 }
                 Column(Modifier.weight(1f)) {
                     Eyebrow("Listener", look)

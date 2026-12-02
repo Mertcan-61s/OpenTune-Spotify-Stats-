@@ -1,0 +1,1 @@
+Choose a calendar month or year for your OpenTune listening story. Export a listening period as JSON, CSV, ZIP, a share card or a PDF report. Import native JSON without replacing existing history. Listening totals use measured time.

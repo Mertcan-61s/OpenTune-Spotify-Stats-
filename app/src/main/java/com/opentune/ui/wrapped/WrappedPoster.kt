@@ -134,10 +134,10 @@ object WrappedPoster {
 
         // The minutes, large, and what kind of listener.
         val statsTop = listTop + rowH * 6.4f
-        c.drawText("MINUTES", left, statsTop, eyebrow)
-        c.drawText("%,d".format(summary.minutes), left, statsTop + h * 0.07f, text(w * 0.12f, ink, serif, -0.02f))
+        c.drawText("MEASURED MINUTES", left, statsTop, eyebrow)
+        c.drawText(if (summary.measuredPlays == 0) "—" else "%,d".format(summary.minutes), left, statsTop + h * 0.07f, text(w * 0.12f, ink, serif, -0.02f))
         c.drawText("LISTENER", left, statsTop + h * 0.12f, eyebrow)
-        c.drawText(summary.clock.title, left, statsTop + h * 0.165f, text(w * 0.065f, ink, serif, -0.02f))
+        c.drawText(if (summary.measuredPlays == 0) "—" else summary.clock.title, left, statsTop + h * 0.165f, text(w * 0.065f, ink, serif, -0.02f))
         return out
     }
 }

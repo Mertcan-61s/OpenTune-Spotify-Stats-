@@ -4,7 +4,7 @@ on:
   push:
     branches: [main, master]
   pull_request:
-    branches: [main, master, feature/instagram-notes-handoff, feature/automatic-music-notes]
+    branches: [main, master, feature/instagram-notes-handoff, feature/automatic-music-notes, feature/on-device-notes-trial]
   workflow_dispatch:
     inputs:
       previous_build:

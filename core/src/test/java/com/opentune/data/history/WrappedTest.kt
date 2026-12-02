@@ -63,7 +63,7 @@ class WrappedTest {
         assertEquals(2, s.plays)
         assertNull(s.onRepeat)
         assertEquals(12, s.months.size)
-        assertTrue(s.months.last().second >= 25)
+        assertEquals(13L, s.months.last().second)
     }
 
     @Test fun anEmptyHistoryIsEmpty() {
@@ -73,8 +73,8 @@ class WrappedTest {
         assertNull(s.first)
     }
 
-    @Test fun guessesTheLengthOfAnUnmeasuredListen() {
-        assertEquals(245_000, Wrapped.listenedMs(PlayRecord("x", "t", "a", durationText = "4:05", playedAt = 0)))
-        assertEquals(180_000, Wrapped.listenedMs(PlayRecord("x", "t", "a", playedAt = 0)))
+    @Test fun omitsUnmeasuredTimeEvenWhenTrackLengthIsKnown() {
+        assertEquals(0L, Wrapped.listenedMs(PlayRecord("x", "t", "a", durationText = "4:05", playedAt = 0)))
+        assertEquals(0L, Wrapped.listenedMs(PlayRecord("x", "t", "a", playedAt = 0)))
     }
 }
