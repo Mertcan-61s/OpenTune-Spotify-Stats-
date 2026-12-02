@@ -12,8 +12,6 @@ import java.util.concurrent.TimeUnit
  * on the phone; nothing is sent anywhere.
  */
 object Wrapped {
-    /** A record with no measured listen counts as this much; most songs run about three minutes. */
-    private const val GUESSED_MS = 3 * 60_000L
 
     data class Entry(val title: String, val subtitle: String, val thumbnailUrl: String?, val plays: Int, val minutes: Long, val song: Song?)
 
@@ -27,6 +25,10 @@ object Wrapped {
     data class Summary(
         val sinceMs: Long,
         val minutes: Long,
+        val measuredPlays: Int,
+        val newArtists: Int,
+        val previousPlays: Int?,
+        val topAlbums: List<Entry>,
         val plays: Int,
         val songs: Int,
         val artists: Int,
@@ -49,12 +51,10 @@ object Wrapped {
         val isEmpty get() = plays == 0
     }
 
-    fun listenedMs(r: PlayRecord): Long = when {
-        r.listenedMs > 0 -> r.listenedMs
-        else -> durationMs(r.durationText) ?: GUESSED_MS
-    }
+    fun listenedMs(r: PlayRecord): Long =
+        if (r.fromAccount && !r.videoId.startsWith("spotify:")) 0L else r.listenedMs.coerceAtLeast(0L)
 
-    fun summarize(records: List<PlayRecord>, sinceMs: Long, nowMs: Long = System.currentTimeMillis(), zone: TimeZone = TimeZone.getDefault()): Summary {
+    fun summarize(records: List<PlayRecord>, sinceMs: Long, nowMs: Long = System.currentTimeMillis(), zone: TimeZone = TimeZone.getDefault(), previousStart: Long? = null): Summary {
         val window = records.filter { it.playedAt in sinceMs..nowMs }
         val cal = Calendar.getInstance(zone)
         fun dayOf(ms: Long): Long {
@@ -64,7 +64,7 @@ object Wrapped {
         }
         fun minutes(list: List<PlayRecord>) = TimeUnit.MILLISECONDS.toMinutes(list.sumOf(::listenedMs))
         fun entry(list: List<PlayRecord>, title: String, subtitle: String) =
-            Entry(title, subtitle, list.first().thumbnailUrl, list.size, minutes(list), list.first().toSong())
+            Entry(title, subtitle, list.firstNotNullOfOrNull { it.thumbnailUrl }, list.size, minutes(list), list.first().toSong())
         val ranked = compareByDescending<Pair<String, List<PlayRecord>>> { it.second.size }.thenByDescending { it.second.sumOf(::listenedMs) }
 
         val bySong = window.groupBy { it.statisticsSongKey() }.toList().sortedWith(ranked)
@@ -115,16 +115,21 @@ object Wrapped {
         }
         val monthIndex = monthKeys.mapIndexed { index, (key, _) -> key to index }.toMap()
         val monthTotals = LongArray(monthKeys.size)
-        for (record in records) {
+        for (record in window) {
             cal.timeInMillis = record.playedAt
             val key = cal.get(Calendar.YEAR) * 12 + cal.get(Calendar.MONTH)
             monthIndex[key]?.let { monthTotals[it] += listenedMs(record) }
         }
         val months = monthKeys.mapIndexed { i, (_, name) -> name to TimeUnit.MILLISECONDS.toMinutes(monthTotals[i]) }
 
+        val earlierArtists = records.asSequence().filter { it.playedAt < sinceMs }.map { mainArtist(it.artist).lowercase(java.util.Locale.ROOT) }.toHashSet()
         return Summary(
             sinceMs = sinceMs,
             minutes = minutes(window),
+            measuredPlays = window.count { listenedMs(it) > 0 },
+            newArtists = byArtist.count { it.first.lowercase(java.util.Locale.ROOT) !in earlierArtists },
+            previousPlays = previousStart?.let { from -> records.count { it.playedAt >= from && it.playedAt < sinceMs } },
+            topAlbums = byAlbum.take(5).map { (name, list) -> entry(list, name, mainArtist(list.first().artist)) },
             plays = window.size,
             songs = bySong.size,
             artists = byArtist.size,

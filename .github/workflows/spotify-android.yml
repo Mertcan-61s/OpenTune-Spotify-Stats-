@@ -4,7 +4,7 @@ on:
   push:
     branches: [main, master]
   pull_request:
-    branches: [main, master, feature/instagram-notes-handoff, feature/automatic-music-notes]
+    branches: [main, master, feature/instagram-notes-handoff, feature/automatic-music-notes, feature/on-device-notes-trial]
   workflow_dispatch:
     inputs:
       previous_build:
@@ -66,6 +66,7 @@ jobs:
       - name: Test Instagram Music Notes, launcher and settings placement
         run: >-
           ./gradlew --no-daemon :app:testDebugUnitTest
+          --tests '*HistoryExportTest'
           --tests '*MusicNoteTrackTest'
           --tests '*InstagramNoteHandoffTest'
           --tests '*AutoMusicNotesTest'
@@ -129,6 +130,8 @@ jobs:
             adb install -r trial-test/*.apk
             adb shell am instrument -w -e class com.opentune.integrations.instagram.PhoneTrialSmokeTest com.opentune.spotifystats.test/androidx.test.runner.AndroidJUnitRunner | tee "$RUNNER_TEMP/phone-notes-test.txt"
             grep -F 'OK (1 test)' "$RUNNER_TEMP/phone-notes-test.txt"
+            adb shell am instrument -w -e class com.opentune.ui.settings.HistoryReportDeviceTest com.opentune.spotifystats.test/androidx.test.runner.AndroidJUnitRunner | tee "$RUNNER_TEMP/history-report-test.txt"
+            grep -F 'OK (1 test)' "$RUNNER_TEMP/history-report-test.txt"
       - name: Save emulator observations
         if: always()
         uses: actions/upload-artifact@v4

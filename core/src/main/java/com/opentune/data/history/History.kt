@@ -402,6 +402,35 @@ object History {
         )
     }
 
+    /** Merge a native archive without replacing listens outside the exported range. */
+    suspend fun mergeArchive(rows: List<PlayRecord>): Int {
+        awaitLoaded()
+        require(rows.size <= MAX_RECORDS) { "Archive exceeds the history limit" }
+        while (true) {
+            val snapshot = _records.value
+            val counts = snapshot.groupingBy { it }.eachCount().toMutableMap()
+            val added = rows.filter { record ->
+                val remaining = counts[record] ?: 0
+                if (remaining > 0) counts[record] = remaining - 1
+                remaining == 0
+            }
+            if (added.isEmpty()) return 0
+            require(snapshot.size + added.size <= MAX_RECORDS) { "Import would exceed the history limit" }
+            val combined = applyChange(snapshot, Change.Add(added))
+            val accepted = synchronized(lock) {
+                if (_records.value !== snapshot) false else {
+                    writes.trySend(Change.Add(added)).getOrThrow()
+                    _records.value = combined
+                    true
+                }
+            }
+            if (accepted) {
+                awaitPersisted()
+                return added.size
+            }
+        }
+    }
+
     fun exportJson(): JsonElement = json.encodeToJsonElement(serializer, _records.value)
 
     fun importJson(element: JsonElement) {
