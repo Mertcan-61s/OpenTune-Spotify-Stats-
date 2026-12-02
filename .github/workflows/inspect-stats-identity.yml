@@ -1,0 +1,50 @@
+name: Inspect published Stats APK identity
+on:
+  push:
+    branches: [recovery/inspect-stats-identity]
+permissions:
+  contents: read
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Download published APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download v1.1.4-preview.1 --repo "$GITHUB_REPOSITORY" --pattern '*.apk' --dir baseline
+      - name: Inspect archive for signing material
+        run: |
+          python3 - <<'PY'
+          import glob, zipfile, json, hashlib
+          apk = glob.glob('baseline/*.apk')[0]
+          with zipfile.ZipFile(apk) as z:
+              names = z.namelist()
+              candidates = [n for n in names if n.lower().endswith(('.jks', '.keystore', '.p12', '.pfx', '.key', '.pem'))]
+              markers = []
+              for n in names:
+                  if n.endswith('/'):
+                      continue
+                  with z.open(n) as f:
+                      while True:
+                          chunk = f.read(1048576)
+                          if not chunk:
+                              break
+                          if b'-----BEGIN PRIVATE KEY-----' in chunk or b'-----BEGIN RSA PRIVATE KEY-----' in chunk or chunk.startswith(bytes.fromhex('feedfeed')):
+                              markers.append(n)
+                              break
+              report = dict(entries=len(names), embeddedKeyFiles=candidates, privateKeyMarkers=markers, apkSha256=hashlib.sha256(open(apk,'rb').read()).hexdigest())
+              print(json.dumps(report, indent=2))
+              open('inspection.json','w').write(json.dumps(report,indent=2))
+          PY
+      - name: Verify published signing certificate
+        run: |
+          signer="$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort -V | tail -1)"
+          "$signer" verify --print-certs baseline/*.apk | tee certificate.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: stats-114-identity-inspection
+          path: |
+            inspection.json
+            certificate.txt
