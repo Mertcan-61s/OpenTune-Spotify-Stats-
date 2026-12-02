@@ -1,0 +1,72 @@
+name: Verify Stats 1.1.5 release candidate
+on:
+  push:
+    branches: [build/verify-stats-1.1.5]
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 65
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ff1e53e5bef07276eb8a31f52b1a1facaff00dbb
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools platforms;android-37.0 build-tools;36.0.0 ndk;27.2.12479018 cmake;3.22.1
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Build optimized universal APK
+        run: ./gradlew --no-daemon :app:assembleRelease -PuniversalOnly=true -PunsignedRelease=true
+      - uses: actions/upload-artifact@v4
+        with:
+          name: OpenTune-1.1.5-unsigned
+          path: app/build/outputs/apk/release/app-release-unsigned.apk
+          if-no-files-found: error
+      - name: Sign with permanent Stats identity
+        env:
+          KEYSTORE: ${{ secrets.STATS_RELEASE_KEYSTORE_BASE64 }}
+          PASSWORD: ${{ secrets.STATS_RELEASE_KEYSTORE_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [[ -z "$KEYSTORE" || -z "$PASSWORD" ]]; then
+            echo "::error::Permanent Stats signing credentials are unavailable in Actions."
+            exit 1
+          fi
+          umask 077
+          export OPENTUNE_STATS_KEYSTORE="$RUNNER_TEMP/identity.p12"
+          export OPENTUNE_STATS_PASSWORD_FILE="$RUNNER_TEMP/key-password"
+          trap 'rm -f "$OPENTUNE_STATS_KEYSTORE" "$OPENTUNE_STATS_PASSWORD_FILE"' EXIT
+          printf '%s' "$KEYSTORE" | base64 --decode > "$OPENTUNE_STATS_KEYSTORE"
+          printf '%s\n' "$PASSWORD" > "$OPENTUNE_STATS_PASSWORD_FILE"
+          bash scripts/sign-stats-apk.sh app/build/outputs/apk/release/app-release-unsigned.apk signed-release
+      - uses: actions/upload-artifact@v4
+        with:
+          name: OpenTune-1.1.5-signed
+          path: signed-release/
+      - name: Download published baseline
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release download v1.1.4-preview.1 --repo "$GITHUB_REPOSITORY" --pattern '*.apk' --dir previous
+      - name: Enable emulator acceleration
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          disable-animations: false
+          emulator-options: -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect
+          script: bash scripts/check-stats-upgrade.sh previous/*.apk signed-release/*.apk observations
+      - uses: actions/upload-artifact@v4
+        with:
+          name: OpenTune-1.1.5-upgrade-observations
+          path: observations/
