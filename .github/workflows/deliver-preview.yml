@@ -1,0 +1,28 @@
+name: Deliver separate Stats preview
+on:
+  push:
+    branches: [publish/stats-115-side-preview]
+permissions:
+  contents: write
+  actions: read
+jobs:
+  deliver:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Wait for verified package
+        run: |
+          for n in {1..180}; do
+            state=$(gh run view 46926399751 -R "$GITHUB_REPOSITORY" --json status,conclusion --jq '.status + "/" + .conclusion')
+            if [[ "$state" == completed/success ]]; then exit 0; fi
+            if [[ "$state" == completed/* ]]; then exit 1; fi
+            sleep 15
+          done
+          exit 1
+      - name: Publish preview APK
+        run: |
+          gh run download 46926399751 -R "$GITHUB_REPOSITORY" -n OpenTune-Stats-1.1.5-preview
+          sha256sum OpenTune-Stats-1.1.5-preview.apk > SHA256SUMS.txt
+          gh release create v1.1.5-side-by-side.1 OpenTune-Stats-1.1.5-preview.apk SHA256SUMS.txt -R "$GITHUB_REPOSITORY" --target ea4bffc371f39522ecf9b6d5df018c2661fc2d9c --prerelease --latest=false --title "OpenTune Stats 1.1.5 · Ayrı kurulan önizleme" --notes "1.1.4 telefonunuzda kalırken bu önizlemeyi yanına kurabilirsiniz. Yeni uygulamada Ayarlar → Import data ile opentune-backup.json dosyasını seçin. Bu işlem önizlemedeki ayarları, geçmişi ve kitaplığı değiştirir. Bu paket test anahtarıyla imzalanmıştır."
