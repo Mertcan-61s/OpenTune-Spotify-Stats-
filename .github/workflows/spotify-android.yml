@@ -130,6 +130,8 @@ jobs:
             adb install -r trial-test/*.apk
             adb shell am instrument -w -e class com.opentune.integrations.instagram.PhoneTrialSmokeTest com.opentune.spotifystats.test/androidx.test.runner.AndroidJUnitRunner | tee "$RUNNER_TEMP/phone-notes-test.txt"
             grep -F 'OK (1 test)' "$RUNNER_TEMP/phone-notes-test.txt"
+            adb shell am instrument -w -e class com.opentune.ui.settings.HistoryReportDeviceTest com.opentune.spotifystats.test/androidx.test.runner.AndroidJUnitRunner | tee "$RUNNER_TEMP/history-report-test.txt"
+            grep -F 'OK (1 test)' "$RUNNER_TEMP/history-report-test.txt"
       - name: Save emulator observations
         if: always()
         uses: actions/upload-artifact@v4
