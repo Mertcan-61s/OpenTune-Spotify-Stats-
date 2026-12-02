@@ -1,0 +1,36 @@
+name: Build side-by-side Stats preview
+on:
+  push:
+    branches: [build/stats-115-side-by-side]
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 65
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ea4bffc371f39522ecf9b6d5df018c2661fc2d9c
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools platforms;android-37.0 build-tools;36.0.0 ndk;27.2.12479018 cmake;3.22.1
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Build separate Android preview
+        run: ./gradlew --no-daemon :app:assembleRelease -PuniversalOnly=true -PstatsPreview=true
+      - name: Verify preview identity
+        run: |
+          apk=app/build/outputs/apk/release/app-release.apk
+          "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging "$apk" | head -1 > manifest.txt
+          grep -F "name='com.opentune.spotifystats.preview' versionCode='52'" manifest.txt
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify "$apk"
+          cp "$apk" OpenTune-Stats-1.1.5-preview.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: OpenTune-Stats-1.1.5-preview
+          path: OpenTune-Stats-1.1.5-preview.apk
