@@ -66,6 +66,19 @@ class WrappedTest {
         assertEquals(13L, s.months.last().second)
     }
 
+    @Test fun historicalStoryIncludesSpotifyButExcludesEstimatedYouTubeMinutes() {
+        val first = play("local", "Before", 1, 12)
+        val spotify = play("spotify:1", "New artist", 3, 12).copy(fromAccount = true)
+        val estimated = play("youtube", "Before", 3, 16).copy(fromAccount = true)
+        val future = play("future", "Later", 5, 13)
+        val s = Wrapped.summarize(listOf(first, spotify, estimated, future), at(3, 0), at(4, 0), utc, at(1, 0))
+        assertEquals(2, s.plays)
+        assertEquals(3L, s.minutes)
+        assertEquals(1, s.measuredPlays)
+        assertEquals(1, s.newArtists)
+        assertEquals(1, s.previousPlays)
+    }
+
     @Test fun anEmptyHistoryIsEmpty() {
         val s = Wrapped.summarize(emptyList(), 0, at(31, 0), utc)
         assertTrue(s.isEmpty)

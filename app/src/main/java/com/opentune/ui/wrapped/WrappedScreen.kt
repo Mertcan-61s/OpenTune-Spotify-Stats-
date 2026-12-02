@@ -136,7 +136,7 @@ private val Ease = CubicBezierEasing(0.2f, 0f, 0f, 1f)
 
 internal enum class Slide(val art: Art) {
     INTRO(Art.SUN), MINUTES(Art.WAVE), TOP_ARTIST(Art.ARCS), ARTISTS(Art.DOTS), TOP_SONG(Art.PAIR),
-    SONGS(Art.DOTS), CLOCK(Art.STRIPES), MONTHS(Art.WAVE), REPEAT(Art.ARCS), SUMMARY(Art.SUN),
+    SONGS(Art.DOTS), ALBUMS(Art.ARCS), DISCOVERY(Art.PAIR), CLOCK(Art.STRIPES), MONTHS(Art.WAVE), REPEAT(Art.ARCS), SUMMARY(Art.SUN),
 }
 
 /**
@@ -161,16 +161,22 @@ fun WrappedScreen(actions: SongActions, onBack: () -> Unit, nowMs: Long = System
     val startDate = if (period == WrappedPeriod.YEAR) date.withDayOfYear(1) else date.withDayOfMonth(1)
     val since = if (period == WrappedPeriod.ALL) 0L else startDate.atStartOfDay(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
     val next = if (period == WrappedPeriod.YEAR) startDate.plusYears(1) else startDate.plusMonths(1)
-    val end = if (period == WrappedPeriod.ALL) nowMs else minOf(nowMs, next.atStartOfDay(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli() - 1)
+    val openedAt = rememberSaveable { nowMs }
+    val previousStart = when (period) {
+        WrappedPeriod.YEAR -> startDate.minusYears(1)
+        WrappedPeriod.MONTH -> startDate.minusMonths(1)
+        WrappedPeriod.ALL -> null
+    }?.atStartOfDay(java.time.ZoneId.systemDefault())?.toInstant()?.toEpochMilli()
+    val end = if (period == WrappedPeriod.ALL) openedAt else minOf(openedAt, next.atStartOfDay(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli() - 1)
     val summary = if (records.size <= 1_000) {
-        remember(records, since, end) { Wrapped.summarize(records, since, end) }
+        remember(records, since, end) { Wrapped.summarize(records, since, end, previousStart = previousStart) }
     } else {
         val calculated by androidx.compose.runtime.produceState(
             initialValue = Wrapped.summarize(emptyList(), since, end),
             records, since, end,
         ) {
             value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
-                Wrapped.summarize(records, since, end)
+                Wrapped.summarize(records, since, end, previousStart = previousStart)
             }
         }
         calculated
@@ -184,6 +190,8 @@ fun WrappedScreen(actions: SongActions, onBack: () -> Unit, nowMs: Long = System
                 if (summary.topArtists.size >= 3) add(Slide.ARTISTS)
                 if (summary.topSongs.isNotEmpty()) add(Slide.TOP_SONG)
                 if (summary.topSongs.size >= 3) add(Slide.SONGS)
+                if (summary.topAlbums.isNotEmpty()) add(Slide.ALBUMS)
+                add(Slide.DISCOVERY)
                 if (summary.measuredPlays > 0) add(Slide.CLOCK)
                 if (period != WrappedPeriod.MONTH && summary.measuredPlays > 0) add(Slide.MONTHS)
                 if (summary.onRepeat != null || summary.first != null) add(Slide.REPEAT)
@@ -309,6 +317,15 @@ fun WrappedScreen(actions: SongActions, onBack: () -> Unit, nowMs: Long = System
                     Slide.ARTISTS -> RankSlide("Top artists", "The five you came back to most", summary.topArtists, round = true, l, calm)
                     Slide.TOP_SONG -> TopSongSlide(summary.topSongs.first(), l, calm) { actions.playAll(topSongs, 0, false, "Your Wrapped") }
                     Slide.SONGS -> RankSlide("Top songs", "On your lips all along", summary.topSongs, round = false, l, calm)
+                    Slide.ALBUMS -> RankSlide("Top albums", "The records you kept returning to", summary.topAlbums, round = false, l, calm)
+                    Slide.DISCOVERY -> Column(Modifier.align(Alignment.CenterStart), verticalArrangement = Arrangement.spacedBy(18.dp)) {
+                        Eyebrow("In your saved history", l)
+                        Text(summary.newArtists.toString(), style = display(92.sp, l.shape))
+                        Text("artists heard for the first time", style = display(34.sp, l.ink))
+                        Text("${summary.plays} plays · ${summary.songs} different songs", style = body(l.ink))
+                        summary.previousPlays?.let { Text("Previous calendar period · $it plays", style = body(l.ink)) }
+                        Text("Longest listening streak · ${summary.streakDays} days", style = body(l.ink))
+                    }
                     Slide.CLOCK -> ClockSlide(summary, l, calm)
                     Slide.MONTHS -> MonthsSlide(summary, l, calm)
                     Slide.REPEAT -> RepeatSlide(summary, l, calm)
@@ -811,7 +828,7 @@ private fun BoxScope.TopArtistSlide(e: Wrapped.Entry, look: Look, still: Boolean
         Spacer(Modifier.height(30.dp))
         Text(e.title, style = display(46.sp, look.ink), textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.wipe(b))
         Spacer(Modifier.height(10.dp))
-        Text(com.opentune.i18n.Tr.f("{0} plays · {1} minutes", e.plays, e.minutes), style = body(look.ink.copy(alpha = 0.7f)), modifier = Modifier.rise(b))
+        Text(com.opentune.i18n.Tr.f("{0} plays", e.plays), style = body(look.ink.copy(alpha = 0.7f)), modifier = Modifier.rise(b))
     }
 }
 
@@ -1040,7 +1057,7 @@ private fun BoxScope.SummarySlide(title: String, s: Wrapped.Summary, look: Look,
                 }
                 Column(Modifier.weight(1f)) {
                     Eyebrow("Listener", look)
-                    Text(s.clock.title, style = display(26.sp, look.ink), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(if (s.measuredPlays == 0) "—" else s.clock.title, style = display(26.sp, look.ink), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
         }

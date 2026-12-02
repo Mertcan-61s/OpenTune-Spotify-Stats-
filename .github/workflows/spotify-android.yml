@@ -66,6 +66,7 @@ jobs:
       - name: Test Instagram Music Notes, launcher and settings placement
         run: >-
           ./gradlew --no-daemon :app:testDebugUnitTest
+          --tests '*HistoryExportTest'
           --tests '*MusicNoteTrackTest'
           --tests '*InstagramNoteHandoffTest'
           --tests '*AutoMusicNotesTest'

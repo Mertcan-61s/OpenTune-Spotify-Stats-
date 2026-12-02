@@ -26,10 +26,9 @@ import java.util.zip.ZipOutputStream
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import kotlinx.serialization.builtins.ListSerializer
+import kotlinx.serialization.json.decodeToSequence
 import kotlinx.serialization.json.Json
 
-private val archiveType = ListSerializer(PlayRecord.serializer())
 private val archiveJson = Json { ignoreUnknownKeys = true }
 
 private enum class Format(val mime: String) {
@@ -49,6 +48,7 @@ private fun Choice(label: String, selected: String, choices: List<String>, selec
     }
 }
 
+@OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
 @Composable
 internal fun HistoryExportPanel() {
     val context = LocalContext.current
@@ -130,8 +130,8 @@ internal fun HistoryExportPanel() {
         scope.launch {
             status = runCatching {
                 val count = withContext(Dispatchers.IO) {
-                    val rows = context.contentResolver.openInputStream(uri)?.bufferedReader()?.use {
-                        archiveJson.decodeFromString(archiveType, it.readText())
+                    val rows = context.contentResolver.openInputStream(uri)?.buffered()?.use { input ->
+                        archiveJson.decodeToSequence(input, PlayRecord.serializer()).take(100_001).toList()
                     } ?: error("Cannot read file")
                     History.mergeArchive(rows)
                 }
@@ -169,7 +169,7 @@ internal fun HistoryExportPanel() {
     }
 }
 
-private fun writeJson(rows: List<PlayRecord>, out: OutputStream) {
+internal fun writeJson(rows: List<PlayRecord>, out: OutputStream) {
     val writer = out.bufferedWriter()
     writer.write("[")
     rows.forEachIndexed { i, row ->
@@ -180,7 +180,7 @@ private fun writeJson(rows: List<PlayRecord>, out: OutputStream) {
     writer.flush()
 }
 
-private fun writeCsv(rows: List<PlayRecord>, out: OutputStream) {
+internal fun writeCsv(rows: List<PlayRecord>, out: OutputStream) {
     val writer = out.bufferedWriter()
     writer.write("played_at_utc,track_id,title,artist,album,measured_ms\r\n")
     fun cell(value: String): String {
@@ -196,7 +196,7 @@ private fun writeCsv(rows: List<PlayRecord>, out: OutputStream) {
     writer.flush()
 }
 
-private fun writeReport(s: Wrapped.Summary, title: String, out: OutputStream) {
+internal fun writeReport(s: Wrapped.Summary, title: String, out: OutputStream) {
     PdfDocument().use { doc ->
         val page = doc.startPage(PdfDocument.PageInfo.Builder(595, 842, 1).create())
         val paint = android.text.TextPaint(Paint.ANTI_ALIAS_FLAG)
