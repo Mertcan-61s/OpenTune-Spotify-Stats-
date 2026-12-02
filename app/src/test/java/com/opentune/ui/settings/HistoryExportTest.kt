@@ -17,6 +17,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
+@org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = android.app.Application::class)
 class HistoryExportTest {
@@ -47,8 +48,7 @@ class HistoryExportTest {
         val context = ApplicationProvider.getApplicationContext<android.content.Context>()
         val file = File(context.cacheDir, "listening-test.pdf")
         file.outputStream().use { writeReport(Wrapped.summarize(listOf(song), 0, 200), "Selected period", it) }
-        PdfRenderer(ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)).use {
-            assertEquals(1, it.pageCount)
-        }
+        val renderer = PdfRenderer(ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY))
+        try { assertEquals(1, renderer.pageCount) } finally { renderer.close() }
     }
 }

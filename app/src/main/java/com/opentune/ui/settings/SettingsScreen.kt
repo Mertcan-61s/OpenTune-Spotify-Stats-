@@ -869,6 +869,9 @@ private fun settingsSections(
                         NavRow("Add another account", onSignIn, summary = "Switch between YouTube Music accounts", icon = Icons.Rounded.PersonAdd)
                     }
                 } else null,
+                Entry("Download listening statistics", "export download wrapped stats history calendar year month json csv zip png pdf restore") {
+                    Box(Modifier.fillMaxWidth().padding(16.dp)) { HistoryExportPanel() }
+                },
                 Entry("Import Spotify listening history", "spotify history streaming zip json import statistics replay") {
                     SpotifyHistoryImport()
                 },
